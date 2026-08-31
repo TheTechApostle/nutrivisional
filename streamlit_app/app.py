@@ -50,7 +50,7 @@ from src.bmi_recommender import (
     calculate_bmi, classify_bmi, calculate_rda,
     RecommendationEngine, quick_recommend
 )
-from src.inference import FoodPredictor, MultiFoodDetector, analyse_meal_image
+from src.inference import FoodPredictor, MultiFoodDetector, analyse_meal_image, get_checkpoint_metrics
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -870,6 +870,27 @@ def page_model_insights():
     st.markdown('<div class="section-title" style="font-size:1.5rem;border:none;">📈 Model Insights & Performance</div>',
                 unsafe_allow_html=True)
 
+    # ── Live summary — read straight from the deployed checkpoint ───────────
+    # This is the model actually loaded by FoodPredictor (models/best_model.pth),
+    # so these numbers reflect what's running right now, not a stale log file.
+    ckpt_metrics = get_checkpoint_metrics()
+    sc1, sc2, sc3, sc4 = st.columns(4)
+    if ckpt_metrics:
+        sc1.metric("Deployed Model Accuracy", f"{ckpt_metrics['accuracy']:.2f}%")
+        sc2.metric("Top-5 Accuracy",          f"{ckpt_metrics['top5_accuracy']:.2f}%")
+        sc3.metric("Food Classes",            ckpt_metrics["n_classes"])
+        sc4.metric("Architecture",            ckpt_metrics["arch"].replace("_", " ").title())
+        st.caption(f"From `models/best_model.pth` · trained {ckpt_metrics['epoch']} epochs · "
+                    f"Macro F1 {ckpt_metrics['f1_macro']:.4f}")
+    else:
+        sc1.metric("Deployed Model Accuracy", "—")
+        sc2.metric("Top-5 Accuracy",          "—")
+        sc3.metric("Food Classes",            NUM_CLASSES)
+        sc4.metric("Architecture",            SELECTED_MODEL.replace("_", " ").title())
+        st.caption("No checkpoint found at `models/best_model.pth` — showing configured defaults only.")
+
+    st.markdown("---")
+
     tab1, tab2, tab3, tab4 = st.tabs(["📊 Training Metrics", "🔬 Evaluation", "🔧 HP Search", "🏗️ Architecture"])
 
     # ── Tab 1: Training history ────────────────────────────────────────────
@@ -963,6 +984,15 @@ def page_model_insights():
                     with st.expander("Full per-class report"):
                         st.dataframe(per_class_df.sort_values("F1", ascending=False),
                                       use_container_width=True)
+        elif ckpt_metrics:
+            st.info("No full `test_evaluation.json` found — showing the summary metrics "
+                    "saved inside the deployed checkpoint instead. Run "
+                    "`python train.py --mode evaluate` for the full per-class report.")
+            mc1, mc2, mc3, mc4 = st.columns(4)
+            mc1.metric("Top-1 Accuracy",  f"{ckpt_metrics['accuracy']:.2f}%")
+            mc2.metric("Top-5 Accuracy",  f"{ckpt_metrics['top5_accuracy']:.2f}%")
+            mc3.metric("Macro Precision", f"{ckpt_metrics['precision_macro']:.4f}")
+            mc4.metric("Macro F1",        f"{ckpt_metrics['f1_macro']:.4f}")
         else:
             st.info("No test evaluation found. Run `python train.py --mode evaluate`.")
             _show_placeholder_eval()
@@ -1002,15 +1032,22 @@ def page_model_insights():
 
     # ── Tab 4: Architecture ────────────────────────────────────────────────
     with tab4:
-        st.markdown("""
+        _n_classes = ckpt_metrics["n_classes"] if ckpt_metrics else NUM_CLASSES
+        _arch_name = (ckpt_metrics["arch"] if ckpt_metrics else SELECTED_MODEL).replace("_", " ").title()
+        _acc_line  = (f"currently scoring **{ckpt_metrics['accuracy']:.2f}%** Top-1 / "
+                      f"**{ckpt_metrics['top5_accuracy']:.2f}%** Top-5 on the held-out test set"
+                      if ckpt_metrics else "not yet evaluated — no checkpoint found")
+
+        st.markdown(f"""
         ### 🏗️ System Architecture
 
-        **Food Classification Model — EfficientNet-B0**
+        **Food Classification Model — {_arch_name}**
         - Pre-trained on ImageNet-1K (1.2M images)
-        - Custom classification head: `Dropout(0.4) → Linear(512) → BN → ReLU → Dropout(0.2) → Linear(20)`
+        - Custom classification head: `Dropout(0.4) → Linear(hidden) → BN → ReLU → Dropout(0.2) → Linear({_n_classes})`
         - Two-phase training: 5 epochs frozen backbone → fine-tuning all layers
         - Input: 224 × 224 RGB images, ImageNet normalisation
-        - Output: 20-class softmax probabilities (twenty selected Food-101 classes; see Table 3.1)
+        - Output: {_n_classes}-class softmax probabilities (selected Food-101 classes; see Table 3.1)
+        - Deployed checkpoint is {_acc_line}
 
         **Food Detection — YOLOv8n**
         - Detects multiple food items in a single image
@@ -1042,7 +1079,7 @@ def page_model_insights():
         # Architecture diagram
         st.markdown("---")
         st.markdown("**Pipeline Flow:**")
-        st.code("""
+        st.code(f"""
 Meal Image
     │
     ▼
@@ -1052,7 +1089,7 @@ Meal Image
 [YOLOv8n Detector]  →  Detect food ROIs
     │
     ▼ (per ROI)
-[EfficientNet-B0]   →  20-class softmax prediction
+[{_arch_name}]   →  {_n_classes}-class softmax prediction
     │
     ├─ confidence ≥ 0.60  →  Normal record
     │                          → USDA nutritional lookup
