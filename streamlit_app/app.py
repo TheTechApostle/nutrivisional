@@ -4,7 +4,7 @@ NutriVision AI — Full Streamlit Application
 Pages:
   1. 🏠 Home / Dashboard
   2. 📸 Analyse Meal
-  3. 📊 Daily Tracker
+  # 3. 📊 Daily Tracker
   4. 👤 My Profile
   5. 📈 Model Insights
   6. ℹ️  About
