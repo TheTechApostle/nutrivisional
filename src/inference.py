@@ -313,59 +313,6 @@ def analyse_meal_image(
     return result
 
 
-# ─── Checkpoint Metrics ────────────────────────────────────────────────────────
-def get_checkpoint_metrics(checkpoint_path: Path = BEST_MODEL_PATH) -> Optional[Dict]:
-    """
-    Read the metrics/config saved inside the deployed checkpoint (models/best_model.pth)
-    without building the full model — used by the Model Insights page so it reports the
-    real, currently-deployed accuracy rather than stale or placeholder log files.
-
-    Returns a dict like:
-      {"epoch": 30, "arch": "efficientnet_b0",
-       "accuracy": 89.5439, "top5_accuracy": 97.2632,
-       "precision_macro": 0.895, "recall_macro": 0.894, "f1_macro": 0.8939,
-       "loss": 0.910004, "n_classes": 20}
-    or None if no checkpoint is found / it has no embedded metrics.
-    """
-    if not Path(checkpoint_path).exists():
-        return None
-    try:
-        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    except Exception:
-        log.exception("[Predictor] Failed to read checkpoint metrics from %s", checkpoint_path)
-        return None
-
-    if not isinstance(ckpt, dict):
-        return None
-
-    metrics = ckpt.get("metrics", {}) or {}
-    config  = ckpt.get("config", {}) or {}
-
-    # Number of food classes the checkpoint was actually trained on — read from the
-    # final classification layer's output width so it reflects the real checkpoint
-    # rather than whatever configs/config.py currently says.
-    n_classes = NUM_CLASSES
-    state_dict = ckpt.get("model_state_dict", {})
-    # The final classification layer is the last 2-D weight tensor in the state
-    # dict (e.g. "backbone.classifier.head.5.weight" -> shape (n_classes, hidden_dim)).
-    for key, tensor in state_dict.items():
-        if key.endswith("weight") and tensor.dim() == 2:
-            n_classes = tensor.shape[0]
-
-    return {
-        "epoch":           ckpt.get("epoch"),
-        "arch":            ckpt.get("arch", config.get("arch", SELECTED_MODEL)),
-        "accuracy":        float(metrics.get("accuracy", 0.0)),
-        "top5_accuracy":   float(metrics.get("top5_accuracy", 0.0)),
-        "precision_macro": float(metrics.get("precision_macro", 0.0)),
-        "recall_macro":    float(metrics.get("recall_macro", 0.0)),
-        "f1_macro":        float(metrics.get("f1_macro", 0.0)),
-        "loss":            float(metrics.get("loss", 0.0)),
-        "n_classes":       int(n_classes),
-        "config":          config,
-    }
-
-
 if __name__ == "__main__":
     # Smoke test with a blank image
     test_img = Image.new("RGB", (224, 224), color=(200, 150, 100))
