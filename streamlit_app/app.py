@@ -371,10 +371,10 @@ def render_sidebar() -> str:
         page = st.selectbox(
             "Navigate",
             ["🏠 Home", "📸 Analyse Meal", "📊 Daily Tracker",
-             "👤 My Profile", "📈 Model Insights", "ℹ️  About"],
+             "👤 My Profile", "ℹ️  About"],
             label_visibility="collapsed",
         )
-
+        # "📈 Model Insights"
         # Quick stats in sidebar
         if st.session_state["username"] != "guest":
             st.markdown("---")
